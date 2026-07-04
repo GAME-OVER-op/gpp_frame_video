@@ -203,7 +203,7 @@ class FrameInterpolator(
 
                         if (eos) {
                             decoderDone = true
-                            encoder.signalEndOfStream()
+                            encoder.signalEndOfInputStream()
                             drainEncoder(encoder, audioFormat, endOfStream = true)
                         }
                     }
