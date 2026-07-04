@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">GPP FRC Video</string>
+    <string name="pick_video">Выбрать видео</string>
+    <string name="start">Сделать плавнее</string>
+    <string name="open_result">Открыть результат</string>
+    <string name="share_result">Поделиться</string>
+    <string name="no_video">Видео не выбрано</string>
+    <string name="processing">Обработка…</string>
+    <string name="done">Готово</string>
+    <string name="factor_label">Множитель кадров</string>
+    <string name="strength_label">Сила сглаживания движения</string>
+</resources>
