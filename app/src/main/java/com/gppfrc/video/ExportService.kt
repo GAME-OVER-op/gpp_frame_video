@@ -81,8 +81,11 @@ class ExportService : Service() {
         scope.launch {
             val terminal = try {
                 val params = FrameInterpolator.Params(
-                    intent.getIntExtra("factor", 2), intent.getFloatExtra("strength", .85f),
-                    intent.getIntExtra("shortEdge", 0).takeIf { it > 0 }, intent.getBooleanExtra("audio", true),
+                    multiplier = intent.getIntExtra("factor", 2),
+                    motionStrength = intent.getFloatExtra("strength", .85f),
+                    maxShortEdge = intent.getIntExtra("shortEdge", 0).takeIf { it > 0 },
+                    keepAudio = intent.getBooleanExtra("audio", true),
+                    duplicateSensitivity = intent.getIntExtra("duplicateSensitivity", DEFAULT_DUPLICATE_SENSITIVITY),
                 )
                 withContext(Dispatchers.IO) { exportWithWakeLock(input, params) }
             } catch (_: CancellationException) {
@@ -229,6 +232,7 @@ class ExportService : Service() {
                     putExtra("strength", params.motionStrength)
                     putExtra("shortEdge", params.maxShortEdge ?: 0)
                     putExtra("audio", params.keepAudio)
+                    putExtra("duplicateSensitivity", params.duplicateSensitivity)
                 })
             } catch (error: RuntimeException) {
                 state.value = ExportState.Failed(exportError(context, error))

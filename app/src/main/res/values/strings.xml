@@ -30,6 +30,9 @@
     <string name="factor_6" translatable="false">6×</string>
     <string name="factor_8" translatable="false">8×</string>
     <string name="strength_label">Motion protection · %1$d%%</string>
+    <string name="duplicate_level">Duplicate filtering · %1$d%%</string>
+    <string name="duplicate_off">Duplicate filtering · Off</string>
+    <string name="duplicate_hint">Higher values filter more similar frames. At 0%, no repeats are skipped.</string>
     <string name="strength_title">Motion protection</string>
     <string name="output_size">Output resolution</string>
     <string name="original_size">Original</string>

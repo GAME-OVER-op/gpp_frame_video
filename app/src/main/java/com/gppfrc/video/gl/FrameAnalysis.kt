@@ -2,10 +2,12 @@ package com.gppfrc.video.gl
 
 import android.opengl.GLES30
 import com.gppfrc.video.FrameChange
+import com.gppfrc.video.FrameDifference
 import java.nio.ByteBuffer
 
 /** Compares decoded pictures tile by tile; only a few KiB of summary leave the GPU. */
-internal class FrameAnalysis(width: Int, height: Int) {
+internal class FrameAnalysis(width: Int, height: Int, duplicateSensitivity: Int) {
+    private val difference = FrameDifference(duplicateSensitivity)
     private val cols = ((width + 15) / 16).coerceIn(4, 40)
     private val rows = ((height + 15) / 16).coerceIn(4, 40)
     private val pass = FrameTexturePass(cols, rows, """#version 300 es
@@ -39,24 +41,7 @@ internal class FrameAnalysis(width: Int, height: Int) {
         pass.draw(anchor, candidate)
         stats.clear()
         GLES30.glReadPixels(0, 0, cols, rows, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, stats)
-        var sum = 0
-        var hasLocalChange = false
-        var mostlyDifferent = 0
-        val count = cols * rows
-        for (i in 0 until count) {
-            val mean = stats.get(i * 4).toInt() and 255
-            val changed = stats.get(i * 4 + 1).toInt() and 255
-            val strong = stats.get(i * 4 + 2).toInt() and 255
-            sum += mean
-            // As few as three strongly changed points in one tile can be a moving detail.
-            hasLocalChange = hasLocalChange || strong >= 12 || (changed >= 24 && mean >= 4)
-            if (mean >= 32 && strong >= 90) mostlyDifferent++
-        }
-        return when {
-            mostlyDifferent * 5 >= count * 4 && sum >= 45 * count -> FrameChange.Cut
-            !hasLocalChange && sum <= 3 * count -> FrameChange.Duplicate
-            else -> FrameChange.Motion
-        }
+        return difference.classify(stats, cols * rows)
     }
 
     fun release() = pass.release()

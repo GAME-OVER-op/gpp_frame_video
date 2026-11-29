@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.widget.SeekBar
 import android.widget.VideoView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -158,7 +159,7 @@ class MediaExportTest {
         }
     }
 
-    @Test fun exportButtonStartsTheForegroundServiceAndPublishesAnMp4() = withFixture { input, _ ->
+    @Test fun exportButtonRespectsTheDuplicateSliderAndPublishesAnMp4() = withFixture("repeated-animation-60.mp4") { input, _ ->
         if (Build.VERSION.SDK_INT < 29) return@withFixture
         if (Build.VERSION.SDK_INT >= 33) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
@@ -168,14 +169,17 @@ class MediaExportTest {
         try {
             ActivityScenario.launch<MainActivity>(shareIntent(source)).use { scenario ->
                 await { scenario.checkActivity { it.findViewById<View>(R.id.startButton).isEnabled } }
-                scenario.onActivity { it.findViewById<View>(R.id.startButton).performClick() }
+                scenario.onActivity {
+                    it.findViewById<SeekBar>(R.id.duplicateBar).progress = 0
+                    it.findViewById<View>(R.id.startButton).performClick()
+                }
                 await(timeoutMs = 45_000) { !ExportService.status.value.isBusy }
                 val state = ExportService.status.value
                 assertTrue("Expected the foreground export to finish, got $state", state is ExportState.Done)
                 val result = state as ExportState.Done
                 saved = result.uri
-                assertTrue(result.video.frames > 9)
-                assertTrue(result.video.duplicates != null)
+                assertEquals(119, result.video.frames)
+                assertEquals(0, result.video.duplicates)
                 assertEquals(result, ExportService.latest.value)
                 val extractor = MediaExtractor()
                 try {
@@ -189,7 +193,8 @@ class MediaExportTest {
                 await { scenario.checkActivity { it.findViewById<View>(R.id.openButton).isShown } }
                 val expected = context.getString(R.string.result_duplicates, result.video.duplicates)
                 assertTrue(scenario.checkActivity {
-                    expected in it.findViewById<android.widget.TextView>(R.id.resultDetails).text
+                    it.findViewById<SeekBar>(R.id.duplicateBar).progress == 0 &&
+                        expected in it.findViewById<android.widget.TextView>(R.id.resultDetails).text
                 })
             }
         } finally {

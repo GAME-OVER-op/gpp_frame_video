@@ -31,9 +31,11 @@ internal class FrameInterpolator(private val context: Context) {
         val motionStrength: Float = 0.85f,
         val maxShortEdge: Int? = null,
         val keepAudio: Boolean = true,
+        val duplicateSensitivity: Int = DEFAULT_DUPLICATE_SENSITIVITY,
     ) {
         init {
             require(multiplier in ExportRates.multipliers && motionStrength in 0f..1f)
+            require(duplicateSensitivity in 0..100)
         }
     }
 
@@ -83,7 +85,7 @@ internal class FrameInterpolator(private val context: Context) {
         val pass = PassProgram()
         val blend = BlendProgram()
         val history = FrameHistory(output.width, output.height).also { resources.defer(it::release) }
-        val frameAnalysis = FrameAnalysis(output.width, output.height).also { resources.defer(it::release) }
+        val frameAnalysis = FrameAnalysis(output.width, output.height, params.duplicateSensitivity).also { resources.defer(it::release) }
         val motion = MotionField(output.width, output.height).also { resources.defer(it::release) }
         val timeline = InterpolationTimeline(params.multiplier)
         val decoderSurface = DecoderOutputSurface().also { resources.defer(it::release) }

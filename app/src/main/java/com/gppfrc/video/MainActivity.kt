@@ -93,15 +93,18 @@ class MainActivity : AppCompatActivity() {
             else -> R.id.sizeOriginal
         })
         ui.strengthBar.progress = options.getInt("strength", 85)
+        ui.duplicateBar.progress = options.getInt("duplicateSensitivity", DEFAULT_DUPLICATE_SENSITIVITY)
         ui.keepAudio.isChecked = options.getBoolean("audio", true)
         ui.factorGroup.setOnCheckedChangeListener { _, _ -> updateOptions() }
         ui.sizeGroup.setOnCheckedChangeListener { _, _ -> updateOptions() }
         ui.keepAudio.setOnCheckedChangeListener { _, _ -> updateOptions() }
-        ui.strengthBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        val updateOnProgress = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) = updateOptions()
             override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
-        })
+        }
+        ui.strengthBar.setOnSeekBarChangeListener(updateOnProgress)
+        ui.duplicateBar.setOnSeekBarChangeListener(updateOnProgress)
         ui.pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
         ui.previewButton.setOnClickListener { input?.let { play(it, false) } }
         ui.startButton.setOnClickListener { start() }
@@ -200,6 +203,7 @@ class MainActivity : AppCompatActivity() {
             putInt("multiplier", factor())
             putInt("shortEdgeLimit", shortEdgeLimit() ?: 0)
             putInt("strength", ui.strengthBar.progress)
+            putInt("duplicateSensitivity", ui.duplicateBar.progress)
             putBoolean("audio", ui.keepAudio.isChecked)
         }
         render()
@@ -218,6 +222,7 @@ class MainActivity : AppCompatActivity() {
         motionStrength = ui.strengthBar.progress / 100f,
         maxShortEdge = shortEdgeLimit(),
         keepAudio = ui.keepAudio.isChecked && video?.audioSupported == true,
+        duplicateSensitivity = ui.duplicateBar.progress,
     )
 
     private fun start() {
@@ -251,6 +256,12 @@ class MainActivity : AppCompatActivity() {
         (ui.factorGroup.children + ui.sizeGroup.children).forEach { it.isEnabled = !busy }
         ui.strengthBar.isEnabled = !busy
         ui.strengthLabel.text = getString(R.string.strength_label, ui.strengthBar.progress)
+        ui.duplicateBar.isEnabled = !busy
+        ui.duplicateLabel.text = if (ui.duplicateBar.progress == 0) {
+            getString(R.string.duplicate_off)
+        } else {
+            getString(R.string.duplicate_level, ui.duplicateBar.progress)
+        }
         ui.keepAudio.isVisible = info?.audioMime != null && info.audioSupported
         ui.keepAudio.isEnabled = !busy
         ui.fileName.text = when {

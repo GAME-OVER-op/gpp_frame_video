@@ -24,6 +24,9 @@
     <string name="cancelled">Экспорт отменён. Незавершённое видео не сохранено.</string>
     <string name="factor_label">Множитель частоты кадров</string>
     <string name="strength_label">Защита деталей в движении · %1$d%%</string>
+    <string name="duplicate_level">Отсев повторов · %1$d%%</string>
+    <string name="duplicate_off">Отсев повторов · выкл.</string>
+    <string name="duplicate_hint">Чем выше значение, тем больше похожих кадров считается повторами. На 0% отсев отключён.</string>
     <string name="strength_title">Защита деталей в движении</string>
     <string name="output_size">Разрешение результата</string>
     <string name="original_size">Исходное</string>
