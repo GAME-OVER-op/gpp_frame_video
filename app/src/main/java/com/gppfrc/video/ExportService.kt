@@ -133,6 +133,7 @@ class ExportService : Service() {
                 putInt("height", result.height)
                 putInt("rotation", result.rotation)
                 putInt("frames", result.frames)
+                putInt("duplicates", result.duplicates ?: -1)
             }
             return ExportState.Done(saved, result)
         } finally {
@@ -210,6 +211,7 @@ class ExportService : Service() {
             val video = FrameInterpolator.Result(
                 history.getInt("width", 0), history.getInt("height", 0),
                 history.getInt("rotation", 0), history.getInt("frames", 0),
+                history.getInt("duplicates", -1).takeIf { it >= 0 },
             )
             lastResult.compareAndSet(null, ExportState.Done(uri, video))
         }

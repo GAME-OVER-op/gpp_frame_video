@@ -8,13 +8,8 @@ import android.opengl.GLES30
  *
  * This is a direct port of the GLES fragment shader in the gpp_frc_repo Zygisk
  * module (jni/frame_gen.cpp), which is kept in sync with the Vulkan compute
- * shader jni/blend.comp. The math is byte-for-byte the same: reactive /
- * composition / instability masks, cheap directional pan blur, static-detail
- * (HUD/text) protection, and neighborhood color clipping.
- *
- * The only addition for offline video is that `baseAlpha` is used as the
- * interpolation position t in [0,1], so we can emit more than one intermediate
- * frame per pair (2x/3x/4x) instead of a single midpoint.
+ * shader jni/blend.comp. The original adaptive blend remains the fallback
+ * where bidirectional motion does not give a reliable correspondence.
  */
 class BlendProgram {
 
@@ -25,7 +20,7 @@ class BlendProgram {
         }
     """.trimIndent()
 
-    // NOTE: keep this logic in sync with jni/frame_gen.cpp / jni/blend.comp.
+    // Adaptive-blend fallback based on jni/frame_gen.cpp / jni/blend.comp.
     private val fragment = """#version 300 es
         precision highp float;
         precision highp sampler2D;
@@ -34,6 +29,7 @@ class BlendProgram {
 
         uniform sampler2D prevTex;
         uniform sampler2D curTex;
+        uniform sampler2D motionTex;
         uniform float baseAlpha;
         uniform float diffThreshold;
         uniform float diffSoftness;
@@ -55,6 +51,29 @@ class BlendProgram {
             float ld = abs(luma(b - a));
             float cd = max3(abs(b - a));
             return max(ld, cd * 0.72);
+        }
+
+        vec4 motionAt(vec2 uv) { return texture(motionTex, uv) * 255.0 - 128.0; }
+
+        bool outside(vec2 uv) {
+            return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)));
+        }
+
+        bool compensate(vec2 p, vec2 pixel, float t, out vec4 result) {
+            vec4 initial = motionAt(p);
+            vec2 f = motionAt(p - initial.xy * t * pixel).xy;
+            vec2 b = motionAt(p - initial.zw * (1.0 - t) * pixel).zw;
+            float magnitude = max(length(f), length(b));
+            // Opposite directions should agree. Reject static, ambiguous and occluded areas.
+            if (magnitude < 1.5 || length(f + b) > max(2.0, magnitude * 0.46)) return false;
+            vec2 a = p - f * t * pixel;
+            vec2 z = p - b * (1.0 - t) * pixel;
+            if (outside(a) || outside(z)) return false;
+            vec4 prev = texture(prevTex, a);
+            vec4 cur = texture(curTex, z);
+            if (colorDelta(prev.rgb, cur.rgb) > 0.12) return false;
+            result = mix(prev, cur, t);
+            return true;
         }
 
         float frameDeltaAt(ivec2 p, ivec2 sz) {
@@ -155,10 +174,21 @@ class BlendProgram {
             ivec2 sz = textureSize(curTex, 0);
             ivec2 p  = clampPx(ivec2(gl_FragCoord.xy), sz);
 
+            vec4 warped;
+            vec2 pixel = 1.0 / vec2(sz);
+            if (compensate(gl_FragCoord.xy * pixel, pixel, baseAlpha, warped)) {
+                o = warped;
+                return;
+            }
+
             vec4 prev = loadPrev(p, sz);
             vec4 cur  = loadCur(p, sz);
 
-            float centerDelta = frameDeltaAt(p, sz);
+            float centerDelta = colorDelta(prev.rgb, cur.rgb);
+            if (centerDelta < 0.008) {
+                o = mix(prev, cur, baseAlpha);
+                return;
+            }
             float avgDelta    = neighborAvgDelta(p, sz);
             float maxDelta    = neighborMaxDelta(p, sz);
             float hi          = diffThreshold + max(diffSoftness, 1e-4);
@@ -215,6 +245,7 @@ class BlendProgram {
     private val aPosition = GLES30.glGetAttribLocation(program, "aPosition")
     private val uPrev = GLES30.glGetUniformLocation(program, "prevTex")
     private val uCur = GLES30.glGetUniformLocation(program, "curTex")
+    private val uMotion = GLES30.glGetUniformLocation(program, "motionTex")
     private val uBaseAlpha = GLES30.glGetUniformLocation(program, "baseAlpha")
     private val uDiffThreshold = GLES30.glGetUniformLocation(program, "diffThreshold")
     private val uDiffSoftness = GLES30.glGetUniformLocation(program, "diffSoftness")
@@ -225,6 +256,7 @@ class BlendProgram {
     fun draw(
         prevTexId: Int,
         curTexId: Int,
+        motionTexId: Int,
         t: Float,
         diffThreshold: Float,
         diffSoftness: Float,
@@ -245,6 +277,10 @@ class BlendProgram {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curTexId)
         GLES30.glUniform1i(uCur, 1)
 
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, motionTexId)
+        GLES30.glUniform1i(uMotion, 2)
+
         GLES30.glUniform1f(uBaseAlpha, t)
         GLES30.glUniform1f(uDiffThreshold, diffThreshold)
         GLES30.glUniform1f(uDiffSoftness, diffSoftness)
@@ -254,6 +290,7 @@ class BlendProgram {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
         GLES30.glDisableVertexAttribArray(aPosition)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)

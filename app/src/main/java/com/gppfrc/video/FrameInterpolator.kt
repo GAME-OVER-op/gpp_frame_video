@@ -14,8 +14,10 @@ import android.util.Log
 import com.gppfrc.video.gl.BlendProgram
 import com.gppfrc.video.gl.DecoderOutputSurface
 import com.gppfrc.video.gl.EglCore
+import com.gppfrc.video.gl.FrameAnalysis
 import com.gppfrc.video.gl.FrameHistory
 import com.gppfrc.video.gl.GlUtil
+import com.gppfrc.video.gl.MotionField
 import com.gppfrc.video.gl.OesCopyProgram
 import com.gppfrc.video.gl.PassProgram
 import com.gppfrc.video.gl.WindowSurface
@@ -31,11 +33,11 @@ internal class FrameInterpolator(private val context: Context) {
         val keepAudio: Boolean = true,
     ) {
         init {
-            require(multiplier in 2..4 && motionStrength in 0f..1f)
+            require(multiplier in ExportRates.multipliers && motionStrength in 0f..1f)
         }
     }
 
-    data class Result(val width: Int, val height: Int, val rotation: Int, val frames: Int)
+    data class Result(val width: Int, val height: Int, val rotation: Int, val frames: Int, val duplicates: Int? = null)
 
     fun process(
         uri: Uri,
@@ -80,7 +82,10 @@ internal class FrameInterpolator(private val context: Context) {
         val copy = OesCopyProgram()
         val pass = PassProgram()
         val blend = BlendProgram()
-        val history = FrameHistory(output.width, output.height)
+        val history = FrameHistory(output.width, output.height).also { resources.defer(it::release) }
+        val frameAnalysis = FrameAnalysis(output.width, output.height).also { resources.defer(it::release) }
+        val motion = MotionField(output.width, output.height).also { resources.defer(it::release) }
+        val timeline = InterpolationTimeline(params.multiplier)
         val decoderSurface = DecoderOutputSurface().also { resources.defer(it::release) }
         GlUtil.checkGlError("initialize renderer")
 
@@ -99,7 +104,7 @@ internal class FrameInterpolator(private val context: Context) {
 
         val info = MediaCodec.BufferInfo()
         var inputDone = false
-        var lastPts = -1L
+        var lastDecodedUs = -1L
         var lastInterval = 0L
         var progress = -1
         var lastActivity = SystemClock.elapsedRealtime()
@@ -113,6 +118,8 @@ internal class FrameInterpolator(private val context: Context) {
             window.setPresentationTime(ptsUs * 1_000)
             window.swapBuffers()
         }
+
+        fun hold(ptsUs: Long) = submit(ptsUs) { pass.draw(history.current()) }
 
         while (true) {
             checkActive()
@@ -139,23 +146,30 @@ internal class FrameInterpolator(private val context: Context) {
             if (index >= 0) {
                 val ptsUs = info.presentationTimeUs
                 val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                val render = info.size > 0 && ptsUs >= 0 && ptsUs > lastPts
+                val render = info.size > 0 && ptsUs >= 0 && ptsUs > lastDecodedUs
                 decoder.releaseOutputBuffer(index, render)
                 if (render) {
                     decoderSurface.awaitNewImage(checkActive)
-                    val current = history.pushNew()
-                    history.bindFboFor(current)
+                    val candidate = history.candidate()
+                    history.bindFboFor(candidate)
                     copy.draw(decoderSurface.textureId, decoderSurface.getTransformMatrix())
-                    if (lastPts >= 0) {
-                        ExportTiming.between(lastPts, ptsUs, params.multiplier) { timestamp, weight ->
+                    val anchor = history.current()
+                    val change = if (timeline.hasAnchor) frameAnalysis.compare(anchor, candidate) else FrameChange.Motion
+                    var vectors = 0
+                    val accepted = timeline.accept(ptsUs, change) { timestamp, weight ->
+                        if (weight == null) hold(timestamp) else {
+                            if (vectors == 0) vectors = motion.estimate(anchor, candidate)
                             submit(timestamp) {
-                                blend.draw(history.previous(), current, weight, 0.055f, 0.18f, params.motionStrength, 1)
+                                blend.draw(anchor, candidate, vectors, weight, 0.055f, 0.18f, params.motionStrength, 1)
                             }
                         }
-                        lastInterval = ptsUs - lastPts
                     }
-                    submit(ptsUs) { pass.draw(current) }
-                    lastPts = ptsUs
+                    if (accepted) {
+                        history.promoteCandidate()
+                        hold(ptsUs)
+                    }
+                    if (lastDecodedUs >= 0) lastInterval = ptsUs - lastDecodedUs
+                    lastDecodedUs = ptsUs
                     if (durationUs > 0) {
                         val next = (ptsUs.toDouble() / durationUs * 100).toInt().coerceIn(0, 99)
                         if (next > progress) {
@@ -171,11 +185,12 @@ internal class FrameInterpolator(private val context: Context) {
             if (SystemClock.elapsedRealtime() - lastActivity > STALL_MS) throw ExportProblem(R.string.error_timeout)
         }
 
-        if (lastPts < 0) throw ExportProblem(R.string.error_no_frames)
+        if (lastDecodedUs < 0) throw ExportProblem(R.string.error_no_frames)
+        timeline.finish { ptsUs, _ -> hold(ptsUs) }
         encoder.signalEndOfInputStream()
         drain.run(endOfStream = true)
         if (drain.frames == 0) throw ExportProblem(R.string.error_no_frames)
-        val endUs = ExportTiming.endUs(lastPts, durationUs, lastInterval, inputFps)
+        val endUs = ExportTiming.endUs(lastDecodedUs, durationUs, lastInterval, inputFps)
         drain.finishVideo(endUs)
         if (audioFormat != null) {
             val audio = resources.extractor(context, uri)
@@ -184,7 +199,7 @@ internal class FrameInterpolator(private val context: Context) {
         }
         checkActive()
         muxer.stop() // Publication is only allowed after the container is successfully finalized.
-        Result(output.width, output.height, rotation, drain.frames)
+        Result(output.width, output.height, rotation, drain.frames, timeline.duplicates)
     }
 
     private class EncoderDrain(

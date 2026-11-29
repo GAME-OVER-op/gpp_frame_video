@@ -76,6 +76,10 @@
                 android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_3" />
             <RadioButton android:id="@+id/factor4" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_4" />
+            <RadioButton android:id="@+id/factor6" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_6" />
+            <RadioButton android:id="@+id/factor8" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_8" />
         </RadioGroup>
 
         <TextView

@@ -75,8 +75,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         val options = getPreferences(MODE_PRIVATE)
-        ui.factorGroup.check(options.getInt("factor", R.id.factor2))
-        ui.sizeGroup.check(options.getInt("size", R.id.sizeOriginal))
+        val legacyFactor = when (options.getInt("factor", 0)) {
+            0x7f0800a4 -> 3 // resource IDs stored by the public 1.1.x build
+            0x7f0800a5 -> 4
+            else -> 2
+        }
+        val legacySize = when (options.getInt("size", 0)) {
+            0x7f08017d -> 1080
+            0x7f08017e -> 720
+            else -> 0
+        }
+        val selectedFactor = options.getInt("multiplier", legacyFactor)
+        ui.factorGroup.check(factorIds.entries.firstOrNull { it.value == selectedFactor }?.key ?: R.id.factor2)
+        ui.sizeGroup.check(when (options.getInt("shortEdgeLimit", legacySize)) {
+            1080 -> R.id.size1080
+            720 -> R.id.size720
+            else -> R.id.sizeOriginal
+        })
         ui.strengthBar.progress = options.getInt("strength", 85)
         ui.keepAudio.isChecked = options.getBoolean("audio", true)
         ui.factorGroup.setOnCheckedChangeListener { _, _ -> updateOptions() }
@@ -182,18 +197,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateOptions() {
         getPreferences(MODE_PRIVATE).edit {
-            putInt("factor", ui.factorGroup.checkedRadioButtonId)
-            putInt("size", ui.sizeGroup.checkedRadioButtonId)
+            putInt("multiplier", factor())
+            putInt("shortEdgeLimit", shortEdgeLimit() ?: 0)
             putInt("strength", ui.strengthBar.progress)
             putBoolean("audio", ui.keepAudio.isChecked)
         }
         render()
     }
 
+    private fun factor() = factorIds[ui.factorGroup.checkedRadioButtonId] ?: 2
+
+    private fun shortEdgeLimit() = when (ui.sizeGroup.checkedRadioButtonId) {
+        R.id.size1080 -> 1080
+        R.id.size720 -> 720
+        else -> null
+    }
+
     private fun params() = FrameInterpolator.Params(
-        multiplier = when (ui.factorGroup.checkedRadioButtonId) { R.id.factor3 -> 3; R.id.factor4 -> 4; else -> 2 },
+        multiplier = factor(),
         motionStrength = ui.strengthBar.progress / 100f,
-        maxShortEdge = when (ui.sizeGroup.checkedRadioButtonId) { R.id.size1080 -> 1080; R.id.size720 -> 720; else -> null },
+        maxShortEdge = shortEdgeLimit(),
         keepAudio = ui.keepAudio.isChecked && video?.audioSupported == true,
     )
 
@@ -246,7 +269,7 @@ class MainActivity : AppCompatActivity() {
         ui.outputHint.text = when {
             info?.hdr == true -> getString(R.string.error_hdr)
             info?.audioSupported == false -> getString(R.string.audio_will_be_omitted)
-            info?.fps != null -> getString(R.string.estimated_fps, number(info.fps * params().multiplier))
+            info?.fps != null -> getString(R.string.estimated_fps, number(info.fps * factor()))
             else -> getString(R.string.variable_rate)
         }
         ui.progress.isVisible = busy || copying
@@ -272,7 +295,8 @@ class MainActivity : AppCompatActivity() {
         ui.resultDetails.text = finished?.video?.run {
             val portrait = rotation == 90 || rotation == 270
             val saved = getString(if (Build.VERSION.SDK_INT >= 29) R.string.saved_gallery else R.string.saved_app)
-            getString(R.string.result_details, if (portrait) height else width, if (portrait) width else height, frames, saved)
+            val details = getString(R.string.result_details, if (portrait) height else width, if (portrait) width else height, frames, saved)
+            duplicates?.let { "$details\n${getString(R.string.result_duplicates, it)}" } ?: details
         }
         ui.openButton.isEnabled = !busy
         ui.saveButton.isEnabled = !busy && !copying
@@ -332,5 +356,9 @@ class MainActivity : AppCompatActivity() {
                 render()
             }
         }
+    }
+
+    private companion object {
+        val factorIds = mapOf(R.id.factor2 to 2, R.id.factor3 to 3, R.id.factor4 to 4, R.id.factor6 to 6, R.id.factor8 to 8)
     }
 }

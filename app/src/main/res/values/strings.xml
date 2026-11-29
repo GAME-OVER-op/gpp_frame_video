@@ -17,6 +17,7 @@
     <string name="saving">Saving MP4…</string>
     <string name="done">Video exported</string>
     <string name="result_details">Last export: MP4 · %1$d × %2$d · %3$d frames\n%4$s</string>
+    <string name="result_duplicates">Source duplicates skipped: %1$d</string>
     <string name="saved_gallery">Saved to Movies/GPP FRC Video</string>
     <string name="saved_app">Saved in the app. Use Save a copy to keep it elsewhere.</string>
     <string name="cancel_export">Cancel export</string>
@@ -26,6 +27,8 @@
     <string name="factor_2" translatable="false">2×</string>
     <string name="factor_3" translatable="false">3×</string>
     <string name="factor_4" translatable="false">4×</string>
+    <string name="factor_6" translatable="false">6×</string>
+    <string name="factor_8" translatable="false">8×</string>
     <string name="strength_label">Motion protection · %1$d%%</string>
     <string name="strength_title">Motion protection</string>
     <string name="output_size">Output resolution</string>

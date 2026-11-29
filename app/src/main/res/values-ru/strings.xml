@@ -16,6 +16,7 @@
     <string name="saving">Сохраняем MP4…</string>
     <string name="done">Видео готово</string>
     <string name="result_details">Последний экспорт: MP4 · %1$d × %2$d · кадров: %3$d\n%4$s</string>
+    <string name="result_duplicates">Отброшено дублей исходника: %1$d</string>
     <string name="saved_gallery">Сохранено в Movies/GPP FRC Video</string>
     <string name="saved_app">Сохранено в приложении. Можно сохранить копию в любую папку.</string>
     <string name="cancel_export">Отменить экспорт</string>

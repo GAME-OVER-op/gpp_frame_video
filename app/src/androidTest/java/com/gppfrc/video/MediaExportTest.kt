@@ -38,7 +38,7 @@ class MediaExportTest {
         assertTrue(sourceVideo.packets.zipWithNext { a, b -> b.pts - a.pts }.toSet().size > 2)
         assertTrue(sourceVideo.rotation in listOf(90, 270))
 
-        for (factor in 2..4) {
+        for (factor in ExportRates.multipliers) {
             val keepAudio = factor != 3
             val result = FrameInterpolator(context).process(
                 Uri.fromFile(input), output.absolutePath,
@@ -93,6 +93,41 @@ class MediaExportTest {
         }
     }
 
+    @Test fun replacesRepeatedPicturesWithoutChangingCadenceAndDoesNotBlendAcrossACut() = withFixture(
+        "repeated-animation-60.mp4",
+    ) { input, output ->
+        val original = track(input, "video/")
+        assertEquals(60, original.packets.size)
+        val result = FrameInterpolator(context).process(Uri.fromFile(input), output.absolutePath, FrameInterpolator.Params())
+        val video = track(output, "video/")
+        assertEquals("Repeated pictures, including the long hold", 48, result.duplicates)
+        assertEquals(119, result.frames)
+        assertEquals(result.frames, video.packets.size)
+        assertTrue(abs(original.duration - video.duration) <= 1_000)
+        original.packets.forEachIndexed { i, packet ->
+            assertTrue(abs(packet.pts - video.packets[i * 2].pts) <= 100)
+        }
+        assertEquals(track(input, "audio/").packets.count { it.pts >= 0 }, track(output, "audio/").packets.size)
+
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(output.absolutePath)
+            fun sample(pts: Long, x: Int, y: Int): Int {
+                val image = checkNotNull(reader.getFrameAtTime(pts, MediaMetadataRetriever.OPTION_CLOSEST))
+                return try { Color.red(image.getPixel(x, y)) } finally { image.recycle() }
+            }
+            val old = sample(775_000, 8, 8)
+            assertTrue("Long hold stays on its own scene", old < 45)
+            assertTrue("No cross-fade on the sample immediately before the cut", sample(791_667, 8, 8) < 45)
+            assertTrue("New scene starts at the original cut", sample(800_000, 8, 8) > 170)
+            // x=55 is background at t=0, foreground 6 pixels later. A midpoint must differ from
+            // at least the old anchor, not preserve the repeated picture at that output slot.
+            assertTrue("The repeated source slot was synthesized", sample(25_000, 55, 50) > sample(0, 55, 50) + 30)
+        } finally {
+            reader.release()
+        }
+    }
+
     @Test fun downsizesTheShortEdgeWithoutChangingRotationOrAudio() = withFixture { input, output ->
         val result = FrameInterpolator(context).process(
             Uri.fromFile(input), output.absolutePath,
@@ -140,6 +175,7 @@ class MediaExportTest {
                 val result = state as ExportState.Done
                 saved = result.uri
                 assertTrue(result.video.frames > 9)
+                assertTrue(result.video.duplicates != null)
                 assertEquals(result, ExportService.latest.value)
                 val extractor = MediaExtractor()
                 try {
@@ -151,6 +187,10 @@ class MediaExportTest {
                 }
                 scenario.recreate()
                 await { scenario.checkActivity { it.findViewById<View>(R.id.openButton).isShown } }
+                val expected = context.getString(R.string.result_duplicates, result.video.duplicates)
+                assertTrue(scenario.checkActivity {
+                    expected in it.findViewById<android.widget.TextView>(R.id.resultDetails).text
+                })
             }
         } finally {
             saved?.let { context.contentResolver.delete(it, null, null) }
@@ -239,11 +279,11 @@ class MediaExportTest {
         }
     }
 
-    private fun withFixture(test: (File, File) -> Unit) {
+    private fun withFixture(asset: String = "rotated-vfr-avc-aac.mp4", test: (File, File) -> Unit) {
         val input = File.createTempFile("fixture", ".mp4", context.cacheDir)
         val output = File.createTempFile("output", ".mp4", context.cacheDir)
         try {
-            instrumentation.context.assets.open("rotated-vfr-avc-aac.mp4").use { from ->
+            instrumentation.context.assets.open(asset).use { from ->
                 input.outputStream().use { from.copyTo(it) }
             }
             test(input, output)

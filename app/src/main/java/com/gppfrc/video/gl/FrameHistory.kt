@@ -3,9 +3,7 @@ package com.gppfrc.video.gl
 import android.opengl.GLES30
 
 /**
- * Ping-pong pair of RGBA8 2D textures holding the previous and current real
- * frames, plus a single FBO used to render the decoder frame into whichever
- * texture is "current" this iteration.
+ * Ping-pong RGBA8 textures for the accepted frame and the next decoded candidate.
  */
 class FrameHistory(private val width: Int, private val height: Int) {
 
@@ -14,7 +12,7 @@ class FrameHistory(private val width: Int, private val height: Int) {
         GlUtil.createTexture2D(width, height),
     )
     private val fbo: Int
-    private var cur = 1 // first pushNew() flips to 0
+    private var cur = 1 // first candidate uses slot 0
 
     init {
         val fbos = IntArray(1)
@@ -22,15 +20,14 @@ class FrameHistory(private val width: Int, private val height: Int) {
         fbo = fbos[0]
     }
 
-    /** Advances the ping-pong and returns the texture id to render the new frame into. */
-    fun pushNew(): Int {
+    /** Scratch slot; leave the current frame untouched until this candidate has been accepted. */
+    fun candidate(): Int = tex[1 - cur]
+
+    fun promoteCandidate() {
         cur = 1 - cur
-        return tex[cur]
     }
 
     fun current(): Int = tex[cur]
-    fun previous(): Int = tex[1 - cur]
-
     /** Binds the internal FBO with the given texture as color attachment 0. */
     fun bindFboFor(textureId: Int) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
