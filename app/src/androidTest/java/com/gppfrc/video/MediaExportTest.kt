@@ -139,7 +139,7 @@ class MediaExportTest {
                 assertTrue("Expected the foreground export to finish, got $state", state is ExportState.Done)
                 val result = state as ExportState.Done
                 saved = result.uri
-                assertTrue(result.frames > 9)
+                assertTrue(result.video.frames > 9)
                 assertEquals(result, ExportService.latest.value)
                 val extractor = MediaExtractor()
                 try {
