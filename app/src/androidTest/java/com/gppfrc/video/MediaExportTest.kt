@@ -1,11 +1,15 @@
 package com.gppfrc.video
 
+import android.content.Intent
 import android.graphics.Color
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import android.widget.VideoView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertArrayEquals
@@ -26,7 +30,8 @@ class MediaExportTest {
 
     @Test fun exportsVariableRateRotatedVideoAndKeepsExactAacPackets() = withFixture { input, output ->
         val sourceVideo = track(input, "video/")
-        val sourceAudio = track(input, "audio/")
+        val sourceAudio = track(input, "audio/").packets
+        val playableAudio = sourceAudio.filter { it.pts >= 0 }
         assertEquals(9, sourceVideo.packets.size)
         assertTrue(sourceVideo.packets.zipWithNext { a, b -> b.pts - a.pts }.toSet().size > 2)
         assertTrue(sourceVideo.rotation in listOf(90, 270))
@@ -55,10 +60,10 @@ class MediaExportTest {
             }
             val audio = track(output, "audio/")
             if (keepAudio) {
-                assertTrue(sourceAudio.packets.isNotEmpty())
-                assertEquals(sourceAudio.packets.size, audio.packets.size)
-                sourceAudio.packets.zip(audio.packets) { want, have ->
-                    assertTrue(abs(want.pts - have.pts) <= 50)
+                assertTrue("Expected playable AAC after priming", playableAudio.isNotEmpty())
+                assertEquals(playableAudio.size, audio.packets.size)
+                playableAudio.zip(audio.packets) { want, have ->
+                    assertTrue("Audio PTS: expected ${want.pts}, found ${have.pts}", abs(want.pts - have.pts) <= 50)
                     assertArrayEquals(want.bytes, have.bytes)
                 }
             } else assertTrue(audio.packets.isEmpty())
@@ -83,6 +88,42 @@ class MediaExportTest {
                     release()
                 }
             }
+        }
+    }
+
+    @Test fun downsizesTheShortEdgeWithoutChangingRotationOrAudio() = withFixture { input, output ->
+        val result = FrameInterpolator(context).process(
+            Uri.fromFile(input), output.absolutePath,
+            FrameInterpolator.Params(maxShortEdge = 48),
+        )
+        assertEquals(48, minOf(result.width, result.height))
+        assertEquals(80, maxOf(result.width, result.height))
+        assertEquals(track(input, "video/").rotation, track(output, "video/").rotation)
+        assertEquals(track(input, "audio/").packets.count { it.pts >= 0 }, track(output, "audio/").packets.size)
+    }
+
+    @Test fun sharedVideoIsImportedAndTheLocalPlayerSurvivesRecreation() = withFixture { input, _ ->
+        if (Build.VERSION.SDK_INT < 29) return@withFixture
+        val uri = ExportFiles(context).publish(input) {}
+        try {
+            val share = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_SEND
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ActivityScenario.launch<MainActivity>(share).use { scenario ->
+                await { scenario.checkActivity { it.findViewById<android.view.View>(R.id.startButton).isEnabled } }
+            }
+
+            val playback = Intent(context, PlaybackActivity::class.java).setData(uri)
+            ActivityScenario.launch<PlaybackActivity>(playback).use { scenario ->
+                await { scenario.checkActivity { it.findViewById<VideoView>(R.id.video).duration > 0 } }
+                scenario.recreate()
+                await { scenario.checkActivity { it.findViewById<VideoView>(R.id.video).duration > 0 } }
+            }
+        } finally {
+            context.contentResolver.delete(uri, null, null)
         }
     }
 
@@ -121,6 +162,20 @@ class MediaExportTest {
     private data class Packet(val pts: Long, val bytes: ByteArray)
     private data class Track(val duration: Long = 0, val rotation: Int = 0, val packets: List<Packet> = emptyList())
 
+    private fun <T : android.app.Activity> ActivityScenario<T>.checkActivity(check: (T) -> Boolean): Boolean {
+        var condition = false
+        onActivity { condition = check(it) }
+        return condition
+    }
+
+    private fun await(condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (!condition()) {
+            assertTrue("Activity did not become ready", SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(50)
+        }
+    }
+
     private fun track(file: File, prefix: String): Track {
         val extractor = MediaExtractor()
         try {
@@ -131,7 +186,7 @@ class MediaExportTest {
             extractor.selectTrack(index)
             val buffer = ByteBuffer.allocateDirect(128 * 1024)
             val packets = buildList {
-                while (extractor.sampleTime >= 0) {
+                while (extractor.sampleTrackIndex >= 0) {
                     buffer.clear()
                     val size = extractor.readSampleData(buffer, 0)
                     if (size < 0) break

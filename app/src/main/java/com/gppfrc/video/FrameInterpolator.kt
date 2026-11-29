@@ -244,10 +244,17 @@ internal class FrameInterpolator(private val context: Context) {
 
         fun copyAudio(extractor: MediaExtractor) {
             var buffer = ByteBuffer.allocateDirect(256 * 1024)
-            while (extractor.sampleTime >= 0) {
+            while (extractor.sampleTrackIndex >= 0) {
                 checkActive()
+                val ptsUs = extractor.sampleTime
                 val flags = extractor.sampleFlags
                 if (flags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED != 0) throw ExportProblem(R.string.error_drm)
+                // MP4 edit lists can expose negative AAC priming timestamps. Those packets
+                // precede the playback timeline; they do not mark the end of the track.
+                if (ptsUs < 0) {
+                    if (!extractor.advance()) break
+                    continue
+                }
                 if (Build.VERSION.SDK_INT >= 28) {
                     val size = extractor.sampleSize
                     if (size > buffer.capacity()) {
@@ -260,7 +267,7 @@ internal class FrameInterpolator(private val context: Context) {
                 if (size < 0) break
                 check(size <= buffer.capacity()) { "oversized audio packet" }
                 val muxFlags = if (flags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                info.set(0, size, extractor.sampleTime, muxFlags)
+                info.set(0, size, ptsUs, muxFlags)
                 if (size > 0) muxer.writeSampleData(audioTrack, buffer, info)
                 if (!extractor.advance()) break
             }

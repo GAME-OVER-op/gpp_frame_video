@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -43,17 +44,12 @@ class MainActivity : AppCompatActivity() {
     private var copying = false
     private var pendingStart = false
     private var metadataJob: Job? = null
+    private var copySource: Uri? = null
 
     private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            // The document remains readable when Android recreates the Activity or service.
-            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            input?.takeIf { it != uri }?.let { previous ->
-                runCatching { contentResolver.releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            }
-            ExportService.dismiss(this)
-            ui.keepAudio.isChecked = true
-            inspect(uri)
+            rememberDocument(uri)
+            select(uri)
         }
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -61,8 +57,9 @@ class MainActivity : AppCompatActivity() {
         if (!reading) afterPermission()
     }
     private val saveCopy = registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { target ->
-        val result = ExportService.status.value as? ExportState.Done
-        if (target != null && result != null) copyResult(result.uri, target)
+        val source = copySource
+        copySource = null
+        if (target != null && source != null) copyResult(source, target)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,25 +88,75 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
         ui.pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
-        ui.previewButton.setOnClickListener { input?.let { play(it, "video/*") } }
+        ui.previewButton.setOnClickListener { input?.let { play(it, false) } }
         ui.startButton.setOnClickListener { start() }
         ui.cancelButton.setOnClickListener { ExportService.requestCancel() }
-        ui.openButton.setOnClickListener { resultUri()?.let { play(it, "video/mp4") } }
+        ui.openButton.setOnClickListener { resultUri()?.let { play(it, true) } }
         ui.shareButton.setOnClickListener { resultUri()?.let(::share) }
-        ui.saveButton.setOnClickListener { saveCopy.launch("GPP_FRC_${System.currentTimeMillis()}.mp4") }
+        ui.saveButton.setOnClickListener {
+            copySource = resultUri()
+            if (copySource != null) saveCopy.launch("GPP_FRC_${System.currentTimeMillis()}.mp4")
+        }
 
         pendingStart = savedInstanceState?.getBoolean("pendingStart") ?: false
-        savedInstanceState?.getString("input")?.toUri()?.let(::inspect)
+        copySource = savedInstanceState?.getString("copySource")?.toUri()
+        val restored = savedInstanceState?.getString("input")?.toUri()
+        if (restored != null) inspect(restored)
+        else if (savedInstanceState != null || !acceptSharedVideo(intent)) {
+            options.getString("sourceDocument", null)?.toUri()?.let(::inspect)
+        }
         updateOptions()
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { ExportService.status.collect { render() } }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { ExportService.status.collect { render() } }
+                launch { ExportService.latest.collect { render() } }
+            }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptSharedVideo(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("input", input?.toString())
         outState.putBoolean("pendingStart", pendingStart)
+        outState.putString("copySource", copySource?.toString())
         super.onSaveInstanceState(outState)
+    }
+
+    private fun rememberDocument(uri: Uri) {
+        val options = getPreferences(MODE_PRIVATE)
+        val previous = options.getString("sourceDocument", null)?.toUri()
+        val persisted = runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.isSuccess
+        options.edit { putString("sourceDocument", uri.toString().takeIf { persisted }) }
+        if (previous != null && previous != uri) {
+            runCatching { contentResolver.releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+
+    private fun acceptSharedVideo(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_SEND || intent.type?.startsWith("video/") != true) return false
+        val uri = runCatching {
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        }.getOrNull()
+        if (uri?.scheme != "content") return false
+        if (ExportService.status.value.isBusy || copying) {
+            Toast.makeText(this, R.string.finish_current_work, Toast.LENGTH_LONG).show()
+            return false
+        }
+        select(uri)
+        return true
+    }
+
+    private fun select(uri: Uri) {
+        ExportService.clearStatus()
+        inspect(uri)
     }
 
     private fun inspect(uri: Uri) {
@@ -171,11 +218,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun render() {
         val state = ExportService.status.value
-        val busy = state is ExportState.Running || state is ExportState.Cancelling
+        val busy = state.isBusy
         val info = video
-        val finished = state as? ExportState.Done
+        val finished = ExportService.latest.value
         ui.pickButton.isEnabled = !busy && !copying
         ui.previewButton.isVisible = info != null
+        ui.previewButton.isEnabled = !busy
         ui.startButton.isEnabled = !busy && !copying && info?.hdr == false
         (ui.factorGroup.children + ui.sizeGroup.children).forEach { it.isEnabled = !busy }
         ui.strengthBar.isEnabled = !busy
@@ -217,23 +265,25 @@ class MainActivity : AppCompatActivity() {
             state is ExportState.Cancelling -> getString(R.string.cancelling)
             state is ExportState.Cancelled -> getString(R.string.cancelled)
             state is ExportState.Failed -> state.message
-            finished != null -> with(finished.video) {
-                val portrait = rotation == 90 || rotation == 270
-                val saved = getString(if (Build.VERSION.SDK_INT >= 29) R.string.saved_gallery else R.string.saved_app)
-                getString(R.string.result_details, if (portrait) height else width, if (portrait) width else height, frames, saved)
-            }
             else -> sourceError.orEmpty()
         }
         ui.status.isVisible = ui.status.text.isNotEmpty()
         ui.resultActions.isVisible = finished != null
-        ui.saveButton.isEnabled = !copying
+        ui.resultDetails.text = finished?.video?.run {
+            val portrait = rotation == 90 || rotation == 270
+            val saved = getString(if (Build.VERSION.SDK_INT >= 29) R.string.saved_gallery else R.string.saved_app)
+            getString(R.string.result_details, if (portrait) height else width, if (portrait) width else height, frames, saved)
+        }
+        ui.openButton.isEnabled = !busy
+        ui.saveButton.isEnabled = !busy && !copying
     }
 
     private fun number(value: Double): String = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(value)
-    private fun resultUri() = (ExportService.status.value as? ExportState.Done)?.uri
+    private fun resultUri() = ExportService.latest.value?.uri
 
-    private fun play(uri: Uri, mime: String) = launchExternal(Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, mime)
+    private fun play(uri: Uri, result: Boolean) = launchExternal(Intent(this, PlaybackActivity::class.java).apply {
+        data = uri
+        putExtra(PlaybackActivity.EXTRA_RESULT, result)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     })
 

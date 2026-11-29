@@ -16,7 +16,7 @@
     <string name="processing_progress">Processing video… %1$d%%</string>
     <string name="saving">Saving MP4…</string>
     <string name="done">Video exported</string>
-    <string name="result_details">MP4 · %1$d × %2$d · %3$d frames\n%4$s</string>
+    <string name="result_details">Last export: MP4 · %1$d × %2$d · %3$d frames\n%4$s</string>
     <string name="saved_gallery">Saved to Movies/GPP FRC Video</string>
     <string name="saved_app">Saved in the app. Use Save a copy to keep it elsewhere.</string>
     <string name="cancel_export">Cancel export</string>
@@ -40,6 +40,10 @@
     <string name="variable_rate">The frame rate is based on the timing of the source frames.</string>
     <string name="audio_will_be_omitted">This audio format cannot be copied to MP4. The export will be silent.</string>
     <string name="no_viewer">No app can open this video.</string>
+    <string name="close_player">Close</string>
+    <string name="external_player">Open in another app</string>
+    <string name="playback_error">Could not play this video. Try opening it in another app.</string>
+    <string name="finish_current_work">Finish the current export or copy before importing another video.</string>
     <string name="export_channel">Video exports</string>
     <string name="error_no_track">No video track found.</string>
     <string name="error_hdr">HDR export is not supported. Choose an SDR video.</string>

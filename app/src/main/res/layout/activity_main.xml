@@ -169,6 +169,13 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <TextView
+                android:id="@+id/resultDetails"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/openButton" style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent" android:layout_height="wrap_content"

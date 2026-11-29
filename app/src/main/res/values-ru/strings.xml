@@ -15,7 +15,7 @@
     <string name="processing_progress">Обрабатываем видео… %1$d%%</string>
     <string name="saving">Сохраняем MP4…</string>
     <string name="done">Видео готово</string>
-    <string name="result_details">MP4 · %1$d × %2$d · кадров: %3$d\n%4$s</string>
+    <string name="result_details">Последний экспорт: MP4 · %1$d × %2$d · кадров: %3$d\n%4$s</string>
     <string name="saved_gallery">Сохранено в Movies/GPP FRC Video</string>
     <string name="saved_app">Сохранено в приложении. Можно сохранить копию в любую папку.</string>
     <string name="cancel_export">Отменить экспорт</string>
@@ -34,6 +34,10 @@
     <string name="variable_rate">Частота результата зависит от исходных интервалов между кадрами.</string>
     <string name="audio_will_be_omitted">Этот формат звука нельзя скопировать в MP4. Видео получится без звука.</string>
     <string name="no_viewer">На устройстве нет приложения для просмотра этого видео.</string>
+    <string name="close_player">Закрыть</string>
+    <string name="external_player">Открыть в другом приложении</string>
+    <string name="playback_error">Не удалось воспроизвести видео. Попробуйте открыть его в другом приложении.</string>
+    <string name="finish_current_work">Дождитесь окончания экспорта или копирования, прежде чем открывать другое видео.</string>
     <string name="export_channel">Экспорт видео</string>
     <string name="error_no_track">В файле нет видеодорожки.</string>
     <string name="error_hdr">Экспорт HDR не поддерживается. Выберите SDR-видео.</string>

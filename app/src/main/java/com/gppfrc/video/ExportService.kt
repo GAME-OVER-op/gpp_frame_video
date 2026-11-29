@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -34,6 +35,8 @@ internal sealed interface ExportState {
     data class Done(val uri: Uri, val video: FrameInterpolator.Result) : ExportState
     data class Failed(val message: String) : ExportState
 }
+
+internal val ExportState.isBusy get() = this is ExportState.Running || this is ExportState.Cancelling
 
 /** The foreground service owns the job, not the current Activity instance. */
 class ExportService : Service() {
@@ -81,7 +84,7 @@ class ExportService : Service() {
                     intent.getIntExtra("factor", 2), intent.getFloatExtra("strength", .85f),
                     intent.getIntExtra("shortEdge", 0).takeIf { it > 0 }, intent.getBooleanExtra("audio", true),
                 )
-                withContext(Dispatchers.IO) { export(input, params) }
+                withContext(Dispatchers.IO) { exportWithWakeLock(input, params) }
             } catch (_: CancellationException) {
                 ExportState.Cancelled
             } catch (error: Exception) {
@@ -90,12 +93,24 @@ class ExportService : Service() {
             active = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             if (terminal is ExportState.Done) {
+                lastResult.value = terminal
                 notifications.notify(COMPLETE, notification(null, getString(R.string.done), false, true))
             }
             stopSelf()
             state.value = terminal
         }
         return START_NOT_STICKY
+    }
+
+    private fun exportWithWakeLock(uri: Uri, params: FrameInterpolator.Params): ExportState.Done {
+        val lock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:export")
+        lock.acquire(6L * 60 * 60 * 1_000)
+        try {
+            return export(uri, params)
+        } finally {
+            lock.release()
+        }
     }
 
     private fun export(uri: Uri, params: FrameInterpolator.Params): ExportState.Done {
@@ -182,30 +197,32 @@ class ExportService : Service() {
         private const val CANCEL = "com.gppfrc.video.CANCEL_EXPORT"
         private val cancelled = AtomicBoolean(false)
         private val state = MutableStateFlow<ExportState>(ExportState.Idle)
+        private val lastResult = MutableStateFlow<ExportState.Done?>(null)
         val status = state.asStateFlow()
+        val latest = lastResult.asStateFlow()
 
         private fun lastExport(context: Context) = context.getSharedPreferences("last-export", Context.MODE_PRIVATE)
 
         fun restore(context: Context) {
-            if (state.value != ExportState.Idle) return
+            if (lastResult.value != null) return
             val history = lastExport(context)
             val uri = history.getString("uri", null)?.toUri() ?: return
             val video = FrameInterpolator.Result(
                 history.getInt("width", 0), history.getInt("height", 0),
                 history.getInt("rotation", 0), history.getInt("frames", 0),
             )
-            state.compareAndSet(ExportState.Idle, ExportState.Done(uri, video))
+            lastResult.compareAndSet(null, ExportState.Done(uri, video))
         }
 
         fun start(context: Context, uri: Uri, params: FrameInterpolator.Params) {
-            if (state.value is ExportState.Running || state.value is ExportState.Cancelling) return
+            if (state.value.isBusy) return
             cancelled.set(false)
-            lastExport(context).edit { clear() }
             state.value = ExportState.Running()
             try {
                 context.getSystemService(NotificationManager::class.java).cancel(COMPLETE)
                 ContextCompat.startForegroundService(context, Intent(context, ExportService::class.java).apply {
                     data = uri
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     putExtra("factor", params.multiplier)
                     putExtra("strength", params.motionStrength)
                     putExtra("shortEdge", params.maxShortEdge ?: 0)
@@ -221,11 +238,8 @@ class ExportService : Service() {
             state.update { if (it is ExportState.Running) ExportState.Cancelling else it }
         }
 
-        fun dismiss(context: Context) {
-            val previous = state.value
-            if (previous !is ExportState.Running && previous !is ExportState.Cancelling) {
-                if (state.compareAndSet(previous, ExportState.Idle)) lastExport(context).edit { clear() }
-            }
+        fun clearStatus() {
+            state.update { if (it.isBusy) it else ExportState.Idle }
         }
     }
 }

@@ -12,7 +12,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    uses: ./.github/workflows/build.yml
+
   build:
+    needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -27,8 +31,6 @@ jobs:
           [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
       - uses: ./.github/actions/setup-build
-      - name: Run checks
-        run: ./gradlew testDebugUnitTest lintDebug
       - name: Build signed release APK
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -46,11 +48,18 @@ jobs:
       - name: Verify, name and checksum APK
         env:
           TAG: ${{ github.ref_name }}
+          # Public certificate fingerprint, not the private signing key.
+          RELEASE_CERT_SHA256: dc6a771ef03eae04c81136d8673d5456af487feaf08973cb5e9187dec8435f9e
         run: |
           tools="$ANDROID_HOME/build-tools/36.0.0"
           built=app/build/outputs/apk/release/app-release.apk
-          "$tools/apksigner" verify --verbose --print-certs "$built"
-          actual=$("$tools/aapt2" dump badging "$built" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
+          certs=$("$tools/apksigner" verify --verbose --print-certs "$built")
+          signer=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' <<< "$certs")
+          if [[ "$signer" != "$RELEASE_CERT_SHA256" ]]; then
+            echo 'Unexpected signing certificate; this APK would not update installed releases.' >&2
+            exit 1
+          fi
+          actual=$("$tools/aapt2" dump badging "$built" | sed -n "s/^package: name='com\.gppfrc\.video' .*versionName='\([^']*\)'.*/\1/p")
           if [[ "$actual" != "${TAG#v}" ]]; then
             echo "APK version $actual does not match tag $TAG" >&2
             exit 1
@@ -59,6 +68,7 @@ jobs:
           apk="gpp-frc-video-${TAG}.apk"
           cp "$built" "dist/$apk"
           awk -v version="${TAG#v}" '$0 == "## " version { active=1; next } /^## / && active { exit } active { print }' CHANGELOG.md > dist/notes.md
+          grep -q '[^[:space:]]' dist/notes.md
           cd dist
           sha256sum "$apk" > "$apk.sha256"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
