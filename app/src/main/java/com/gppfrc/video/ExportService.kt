@@ -13,7 +13,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -65,13 +64,14 @@ class ExportService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val type = when {
-            Build.VERSION.SDK_INT >= 35 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-            Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            else -> 0
-        }
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION, notification(null, getString(R.string.processing), true), type)
+            val notice = notification(null, getString(R.string.processing), true)
+            // Older AndroidX ServiceCompat versions mask the API 35 media-processing bit.
+            when {
+                Build.VERSION.SDK_INT >= 35 -> startForeground(NOTIFICATION, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
+                Build.VERSION.SDK_INT >= 29 -> startForeground(NOTIFICATION, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                else -> startForeground(NOTIFICATION, notice)
+            }
         } catch (error: RuntimeException) {
             state.value = ExportState.Failed(exportError(this, error))
             stopSelf()

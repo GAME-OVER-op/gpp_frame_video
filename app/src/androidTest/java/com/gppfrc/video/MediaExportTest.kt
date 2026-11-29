@@ -1,5 +1,6 @@
 package com.gppfrc.video
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Color
 import android.media.MediaExtractor
@@ -8,6 +9,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
 import android.widget.VideoView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -106,14 +108,8 @@ class MediaExportTest {
         if (Build.VERSION.SDK_INT < 29) return@withFixture
         val uri = ExportFiles(context).publish(input) {}
         try {
-            val share = Intent(context, MainActivity::class.java).apply {
-                action = Intent.ACTION_SEND
-                type = "video/mp4"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            ActivityScenario.launch<MainActivity>(share).use { scenario ->
-                await { scenario.checkActivity { it.findViewById<android.view.View>(R.id.startButton).isEnabled } }
+            ActivityScenario.launch<MainActivity>(shareIntent(uri)).use { scenario ->
+                await { scenario.checkActivity { it.findViewById<View>(R.id.startButton).isEnabled } }
             }
 
             val playback = Intent(context, PlaybackActivity::class.java).setData(uri)
@@ -124,6 +120,41 @@ class MediaExportTest {
             }
         } finally {
             context.contentResolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun exportButtonStartsTheForegroundServiceAndPublishesAnMp4() = withFixture { input, _ ->
+        if (Build.VERSION.SDK_INT < 29) return@withFixture
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val source = ExportFiles(context).publish(input) {}
+        var saved: Uri? = null
+        try {
+            ActivityScenario.launch<MainActivity>(shareIntent(source)).use { scenario ->
+                await { scenario.checkActivity { it.findViewById<View>(R.id.startButton).isEnabled } }
+                scenario.onActivity { it.findViewById<View>(R.id.startButton).performClick() }
+                await(timeoutMs = 45_000) { !ExportService.status.value.isBusy }
+                val state = ExportService.status.value
+                assertTrue("Expected the foreground export to finish, got $state", state is ExportState.Done)
+                val result = state as ExportState.Done
+                saved = result.uri
+                assertTrue(result.frames > 9)
+                assertEquals(result, ExportService.latest.value)
+                val extractor = MediaExtractor()
+                try {
+                    extractor.open(context, result.uri)
+                    assertTrue(extractor.firstTrack("video/") >= 0)
+                    assertTrue(extractor.firstTrack("audio/") >= 0)
+                } finally {
+                    extractor.release()
+                }
+                scenario.recreate()
+                await { scenario.checkActivity { it.findViewById<View>(R.id.openButton).isShown } }
+            }
+        } finally {
+            saved?.let { context.contentResolver.delete(it, null, null) }
+            context.contentResolver.delete(source, null, null)
         }
     }
 
@@ -168,8 +199,15 @@ class MediaExportTest {
         return condition
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 10_000
+    private fun shareIntent(uri: Uri) = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_SEND
+        type = "video/mp4"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    private fun await(timeoutMs: Long = 10_000, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (!condition()) {
             assertTrue("Activity did not become ready", SystemClock.elapsedRealtime() < deadline)
             SystemClock.sleep(50)
