@@ -1,0 +1,14 @@
+name: Set up Android build
+description: Configure Java, validate the Gradle wrapper and install the Android SDK packages.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5
+    - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+    - name: Install required SDK packages
+      shell: bash
+      run: 'sdkmanager "platforms;android-36" "build-tools;36.0.0"'

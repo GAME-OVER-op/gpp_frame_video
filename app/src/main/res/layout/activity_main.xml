@@ -13,13 +13,20 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:paddingBottom="16dp" />
+            android:textAppearance="?attr/textAppearanceHeadlineMedium"
+            android:text="@string/app_name" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="16dp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:text="@string/subtitle" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/pickButton"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/pick_video" />
@@ -28,54 +35,100 @@
             android:id="@+id/fileName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:paddingBottom="16dp"
+            android:layout_marginTop="8dp"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
             android:text="@string/no_video" />
+
+        <TextView
+            android:id="@+id/fileDetails"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/previewButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/preview"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
             android:text="@string/factor_label" />
 
         <RadioGroup
             android:id="@+id/factorGroup"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingBottom="16dp">
+            android:checkedButton="@+id/factor2"
+            android:orientation="horizontal">
 
-            <RadioButton
-                android:id="@+id/factor2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="2x" />
-
-            <RadioButton
-                android:id="@+id/factor3"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="3x" />
-
-            <RadioButton
-                android:id="@+id/factor4"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="4x" />
+            <RadioButton android:id="@id/factor2" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_2" />
+            <RadioButton android:id="@+id/factor3" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_3" />
+            <RadioButton android:id="@+id/factor4" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/factor_4" />
         </RadioGroup>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/strength_label" />
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:text="@string/output_size" />
 
-        <SeekBar
-            android:id="@+id/strengthBar"
+        <RadioGroup
+            android:id="@+id/sizeGroup"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:checkedButton="@+id/sizeOriginal"
+            android:orientation="horizontal">
+
+            <RadioButton android:id="@id/sizeOriginal" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1.3" android:minHeight="48dp" android:text="@string/original_size" />
+            <RadioButton android:id="@+id/size1080" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/size_1080" />
+            <RadioButton android:id="@+id/size720" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp" android:text="@string/size_720" />
+        </RadioGroup>
+
+        <TextView
+            android:id="@+id/strengthLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:labelFor="@+id/strengthBar"
+            android:text="@string/strength_title"
+            android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+        <SeekBar
+            android:id="@id/strengthBar"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
             android:max="100"
-            android:progress="85"
-            android:paddingBottom="16dp" />
+            android:progress="85" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/keepAudio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/keep_audio"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/outputHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/startButton"
@@ -89,7 +142,7 @@
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="12dp"
             android:max="100"
             android:visibility="gone" />
 
@@ -97,24 +150,37 @@
             android:id="@+id/status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="8dp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/openButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/open_result"
+            android:layout_marginTop="8dp"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
             android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/shareButton"
+            android:id="@+id/cancelButton"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/share_result"
+            android:text="@string/cancel_export"
             android:visibility="gone" />
 
+        <LinearLayout
+            android:id="@+id/resultActions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/openButton" style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/open_result" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/shareButton" style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/share_result" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/saveButton" style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/save_copy" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

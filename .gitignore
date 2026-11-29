@@ -14,3 +14,5 @@ captures/
 # Keys
 *.jks
 *.keystore
+*.p12
+*.pass

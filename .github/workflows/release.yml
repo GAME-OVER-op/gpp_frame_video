@@ -1,46 +1,98 @@
 name: Release APK
 
-# Push a tag like v1.0 to build a signed-by-debug APK and attach it to a
-# GitHub Release automatically.
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Rename APK
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate tag and its source
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p out
-          cp app/build/outputs/apk/debug/*.apk out/gpp-frc-video-$ github.ref_name .apk
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: ./.github/actions/setup-build
+      - name: Run checks
+        run: ./gradlew testDebugUnitTest lintDebug
+      - name: Build signed release APK
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          : "${RELEASE_KEYSTORE_BASE64:?Missing release keystore secret}"
+          : "${RELEASE_KEYSTORE_PASSWORD:?Missing release password secret}"
+          umask 077
+          RELEASE_KEYSTORE=$(mktemp "${RUNNER_TEMP}/release.XXXXXXXX")
+          export RELEASE_KEYSTORE
+          trap 'rm -f "$RELEASE_KEYSTORE"' EXIT
+          base64 --decode <<< "$RELEASE_KEYSTORE_BASE64" > "$RELEASE_KEYSTORE"
+          unset RELEASE_KEYSTORE_BASE64
+          ./gradlew assembleRelease --no-daemon
+      - name: Verify, name and checksum APK
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          built=app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify --verbose --print-certs "$built"
+          actual=$("$tools/aapt2" dump badging "$built" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
+          if [[ "$actual" != "${TAG#v}" ]]; then
+            echo "APK version $actual does not match tag $TAG" >&2
+            exit 1
+          fi
+          mkdir dist
+          apk="gpp-frc-video-${TAG}.apk"
+          cp "$built" "dist/$apk"
+          awk -v version="${TAG#v}" '$0 == "## " version { active=1; next } /^## / && active { exit } active { print }' CHANGELOG.md > dist/notes.md
+          cd dist
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          files: out/*.apk
-          generate_release_notes: true
+          name: signed-apk
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: signed-apk
+          path: dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          apk="gpp-frc-video-${TAG}.apk"
+          sha256sum --check "$apk.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A rerun may verify the published files but must never overwrite them.
+            tmp=$(mktemp -d)
+            gh release download "$TAG" --pattern "$apk" --pattern "$apk.sha256" --dir "$tmp"
+            (cd "$tmp" && sha256sum --check "$apk.sha256")
+          else
+            gh release create "$TAG" "$apk" "$apk.sha256" --verify-tag --title "GPP FRC Video ${TAG#v}" --generate-notes --notes-file notes.md
+          fi

@@ -24,6 +24,15 @@ class EglCore {
     private val eglOpenGlEs3Bit = 0x0040
 
     init {
+        try {
+            initialize()
+        } catch (error: Throwable) {
+            release()
+            throw error
+        }
+    }
+
+    private fun initialize() {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         check(display != EGL14.EGL_NO_DISPLAY) { "unable to get EGL14 display" }
 
@@ -35,6 +44,7 @@ class EglCore {
             EGL14.EGL_GREEN_SIZE, 8,
             EGL14.EGL_BLUE_SIZE, 8,
             EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
             EGL14.EGL_RENDERABLE_TYPE, eglOpenGlEs3Bit,
             eglRecordableAndroid, 1,
             EGL14.EGL_NONE
@@ -44,7 +54,7 @@ class EglCore {
         check(
             EGL14.eglChooseConfig(display, attribList, 0, configs, 0, configs.size, numConfigs, 0)
         ) { "unable to choose an RGBA8888 EGL config" }
-        config = configs[0]
+        config = checkNotNull(configs[0]) { "no recordable GLES3 config" }
 
         val ctxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
@@ -56,7 +66,7 @@ class EglCore {
         val attribs = intArrayOf(EGL14.EGL_NONE)
         val eglSurface = EGL14.eglCreateWindowSurface(display, config, surface, attribs, 0)
         checkEglError("eglCreateWindowSurface")
-        check(eglSurface != null) { "surface was null" }
+        check(eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE) { "no encoder EGL surface" }
         return eglSurface
     }
 
@@ -67,7 +77,9 @@ class EglCore {
     fun swapBuffers(eglSurface: EGLSurface): Boolean = EGL14.eglSwapBuffers(display, eglSurface)
 
     fun setPresentationTime(eglSurface: EGLSurface, nsecs: Long) {
-        EGLExt.setPresentationTime(display, eglSurface, nsecs)
+        check(android.opengl.EGLExt.eglPresentationTimeANDROID(display, eglSurface, nsecs)) {
+            "EGL presentation timestamp failed"
+        }
     }
 
     fun releaseSurface(eglSurface: EGLSurface) {

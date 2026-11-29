@@ -20,7 +20,7 @@ class PassProgram {
     """.trimIndent()
 
     private val fragment = """#version 300 es
-        precision mediump float;
+        precision highp float;
         uniform sampler2D sTexture;
         in vec2 vTexCoord;
         out vec4 outColor;

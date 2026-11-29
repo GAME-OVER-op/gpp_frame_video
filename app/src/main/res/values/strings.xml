@@ -1,12 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GPP FRC Video</string>
-    <string name="pick_video">Выбрать видео</string>
-    <string name="start">Сделать плавнее</string>
-    <string name="open_result">Открыть результат</string>
-    <string name="share_result">Поделиться</string>
-    <string name="no_video">Видео не выбрано</string>
-    <string name="processing">Обработка…</string>
-    <string name="done">Готово</string>
-    <string name="factor_label">Множитель кадров</string>
-    <string name="strength_label">Сила сглаживания движения</string>
+    <string name="app_name" translatable="false">GPP FRC Video</string>
+    <string name="subtitle">Make an existing video smoother. No account, upload, or root access needed.</string>
+    <string name="pick_video">Choose a video</string>
+    <string name="preview">Play original</string>
+    <string name="start">Export smoother video</string>
+    <string name="open_result">Play result</string>
+    <string name="share_result">Share result</string>
+    <string name="save_copy">Save a copy…</string>
+    <string name="copy_saved">Copy saved</string>
+    <string name="no_video">No video selected</string>
+    <string name="selected_video">Selected video</string>
+    <string name="reading">Reading video details…</string>
+    <string name="processing">Processing video…</string>
+    <string name="processing_progress">Processing video… %1$d%%</string>
+    <string name="saving">Saving MP4…</string>
+    <string name="done">Video exported</string>
+    <string name="result_details">MP4 · %1$d × %2$d · %3$d frames\n%4$s</string>
+    <string name="saved_gallery">Saved to Movies/GPP FRC Video</string>
+    <string name="saved_app">Saved in the app. Use Save a copy to keep it elsewhere.</string>
+    <string name="cancel_export">Cancel export</string>
+    <string name="cancelling">Cancelling…</string>
+    <string name="cancelled">Export cancelled. No unfinished video was published.</string>
+    <string name="factor_label">Frame multiplier</string>
+    <string name="factor_2" translatable="false">2×</string>
+    <string name="factor_3" translatable="false">3×</string>
+    <string name="factor_4" translatable="false">4×</string>
+    <string name="strength_label">Motion protection · %1$d%%</string>
+    <string name="strength_title">Motion protection</string>
+    <string name="output_size">Output resolution</string>
+    <string name="original_size">Original</string>
+    <string name="size_1080" translatable="false">1080p</string>
+    <string name="size_720" translatable="false">720p</string>
+    <string name="keep_audio">Keep original audio</string>
+    <string name="has_audio">Audio</string>
+    <string name="silent">No audio</string>
+    <string name="fps">%1$s fps</string>
+    <string name="estimated_fps">Estimated output: %1$s fps. Playback speed stays the same.</string>
+    <string name="variable_rate">The frame rate is based on the timing of the source frames.</string>
+    <string name="audio_will_be_omitted">This audio format cannot be copied to MP4. The export will be silent.</string>
+    <string name="no_viewer">No app can open this video.</string>
+    <string name="export_channel">Video exports</string>
+    <string name="error_no_track">No video track found.</string>
+    <string name="error_hdr">HDR export is not supported. Choose an SDR video.</string>
+    <string name="error_audio_codec">This audio format cannot be copied to MP4. Turn off audio and retry.</string>
+    <string name="error_encoder_support">This device cannot encode %1$d × %2$d at %3$d fps. Try a lower resolution or multiplier.</string>
+    <string name="error_drm">Encrypted or DRM-protected videos cannot be exported.</string>
+    <string name="error_no_frames">No readable video frames were found.</string>
+    <string name="error_timeout">The video codec stopped responding. Try a smaller output or a different video.</string>
+    <string name="error_save">Could not save the video. Check available storage and try again.</string>
+    <string name="error_access">Could not access the file. Select it again.</string>
+    <string name="error_generic">Could not process the video. Check available storage and try a different video or lower settings.</string>
 </resources>

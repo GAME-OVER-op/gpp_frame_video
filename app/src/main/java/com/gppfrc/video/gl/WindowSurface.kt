@@ -11,15 +11,15 @@ import android.view.Surface
  */
 class WindowSurface(
     private val eglCore: EglCore,
-    private val surface: Surface,
+    surface: Surface,
 ) {
-    private var eglSurface: EGLSurface = eglCore.createWindowSurface(surface)
+    private val eglSurface: EGLSurface = eglCore.createWindowSurface(surface)
 
     fun makeCurrent() = eglCore.makeCurrent(eglSurface)
 
     fun setPresentationTime(nsecs: Long) = eglCore.setPresentationTime(eglSurface, nsecs)
 
-    fun swapBuffers(): Boolean = eglCore.swapBuffers(eglSurface)
+    fun swapBuffers() = check(eglCore.swapBuffers(eglSurface)) { "EGL buffer swap failed" }
 
     fun release() {
         eglCore.releaseSurface(eglSurface)

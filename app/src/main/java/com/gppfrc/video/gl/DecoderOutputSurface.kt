@@ -5,6 +5,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Surface
 
 /**
@@ -26,8 +27,7 @@ class DecoderOutputSurface {
     private var frameAvailable = false
     private val stMatrix = FloatArray(16)
 
-    private val callbackThread = HandlerThread("frame-available").apply { start() }
-    private val callbackHandler = Handler(callbackThread.looper)
+    private val callbackThread: HandlerThread
 
     init {
         val textures = IntArray(1)
@@ -40,23 +40,31 @@ class DecoderOutputSurface {
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
         surfaceTexture = SurfaceTexture(textureId)
-        surfaceTexture.setOnFrameAvailableListener({
-            synchronized(frameSyncObject) {
-                frameAvailable = true
-                frameSyncObject.notifyAll()
-            }
-        }, callbackHandler)
-        surface = Surface(surfaceTexture)
+        callbackThread = HandlerThread("frame-available").apply { start() }
+        try {
+            surfaceTexture.setOnFrameAvailableListener({
+                synchronized(frameSyncObject) {
+                    frameAvailable = true
+                    frameSyncObject.notifyAll()
+                }
+            }, Handler(callbackThread.looper))
+            surface = Surface(surfaceTexture)
+        } catch (error: Throwable) {
+            surfaceTexture.release()
+            callbackThread.quitSafely()
+            throw error
+        }
     }
 
     /** Blocks until a new frame is available, then latches it into the texture. */
-    fun awaitNewImage(timeoutMs: Long = 5000L) {
+    fun awaitNewImage(checkActive: () -> Unit) {
         synchronized(frameSyncObject) {
-            val deadline = System.currentTimeMillis() + timeoutMs
+            val deadline = SystemClock.elapsedRealtime() + 15_000L
             while (!frameAvailable) {
-                val remaining = deadline - System.currentTimeMillis()
+                checkActive()
+                val remaining = deadline - SystemClock.elapsedRealtime()
                 if (remaining <= 0) error("frame wait timed out")
-                frameSyncObject.wait(remaining)
+                frameSyncObject.wait(minOf(remaining, 100L))
             }
             frameAvailable = false
         }
@@ -67,6 +75,7 @@ class DecoderOutputSurface {
     fun getTransformMatrix(): FloatArray = stMatrix
 
     fun release() {
+        surfaceTexture.setOnFrameAvailableListener(null)
         surface.release()
         surfaceTexture.release()
         callbackThread.quitSafely()
